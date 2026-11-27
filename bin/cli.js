@@ -2,6 +2,7 @@
 
 const { program } = require('commander');
 const chalk = require('chalk');
+const fs = require('fs');
 const path = require('path');
 const { runVibeCheck } = require('../src/index');
 
@@ -17,8 +18,21 @@ program
   .option('-m, --min-score <number>', 'Exit with non-zero code if score is below this threshold (CI mode)')
   .option('--no-color', 'Disable colors')
   .action(async (directory, options) => {
+    // Honor --no-color for every chalk consumer (chalk, gradient-string, boxen)
+    if (options.color === false) chalk.level = 0;
+
+    const targetDir = path.resolve(directory);
+    if (!fs.existsSync(targetDir)) {
+      console.error(chalk.red(`Error: Directory not found: ${targetDir}`));
+      process.exit(1);
+    }
+    if (!fs.statSync(targetDir).isDirectory()) {
+      console.error(chalk.red(`Error: Not a directory: ${targetDir}`));
+      process.exit(1);
+    }
+
     try {
-      const result = await runVibeCheck(directory, { ...options, returnResult: true });
+      const result = await runVibeCheck(targetDir, { ...options, returnResult: true });
 
       // CI mode: exit non-zero if score below threshold
       if (options.minScore !== undefined) {

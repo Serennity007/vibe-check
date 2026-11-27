@@ -1,7 +1,18 @@
 const assert = require('assert');
 const path = require('path');
 const fs = require('fs');
+const { spawnSync } = require('child_process');
 const { CHECKS, SCORE_THRESHOLDS, calculateScore, calculateCategoryScore, getGrade, runCheck, findGlobPattern, runVibeCheck } = require('../src/index');
+
+const CLI_PATH = path.join(__dirname, '..', 'bin', 'cli.js');
+
+function runCli(args, env = {}) {
+  return spawnSync(process.execPath, [CLI_PATH, ...args], {
+    encoding: 'utf-8',
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, ...env },
+  });
+}
 
 function createTestDir(files) {
   const tmpDir = path.join(__dirname, 'tmp_test');
@@ -265,6 +276,42 @@ async function runTests() {
     console.log = origLog;
     assert(typeof result.score === 'number');
     assert(result.score >= 0 && result.score <= 100);
+    cleanupTestDir();
+  });
+
+  // ========== CLI: --no-color and target validation ==========
+  console.log('\n🖥️  CLI (--no-color / target validation):');
+
+  await asyncTest('--no-color strips ANSI from stdout (FORCE_COLOR=1)', async () => {
+    const d = createTestDir(['README.md']);
+    const colored = runCli([d], { FORCE_COLOR: '1' });
+    assert.strictEqual(colored.status, 0, colored.stderr);
+    assert(colored.stdout.includes('\x1b['), 'expected default output to be colored when FORCE_COLOR=1');
+
+    const plain = runCli([d, '--no-color'], { FORCE_COLOR: '1' });
+    assert.strictEqual(plain.status, 0, plain.stderr);
+    assert(plain.stdout.length > 0, 'expected human-readable output');
+    assert(!plain.stdout.includes('\x1b'), 'stdout must not contain ANSI escapes with --no-color');
+    cleanupTestDir();
+  });
+
+  test('file path target is rejected (non-zero exit)', () => {
+    const d = createTestDir(['afile.txt']);
+    const filePath = path.join(d, 'afile.txt');
+    const r = runCli([filePath, '--json']);
+    assert.notStrictEqual(r.status, 0);
+    assert.match(r.stderr, /not a directory/i);
+    assert.strictEqual(r.stdout.trim(), '');
+    cleanupTestDir();
+  });
+
+  test('directory target still scores (exit 0, JSON)', () => {
+    const d = createTestDir(['README.md']);
+    const r = runCli([d, '--json']);
+    assert.strictEqual(r.status, 0, r.stderr);
+    const data = JSON.parse(r.stdout);
+    assert.strictEqual(typeof data.score, 'number');
+    assert.strictEqual(typeof data.grade, 'string');
     cleanupTestDir();
   });
 
